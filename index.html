@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="style.css">
+    <title>Zip Sound - Music Streaming</title>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🎵 ZIP SOUND</h1>
+            <p>Your Personal Music Streaming Experience</p>
+        </header>
+
+        <div class="main-content">
+            <aside class="sidebar">
+                <h2>Playlists</h2>
+                <div id="playlistContainer"></div>
+                <button class="add-playlist-btn" onclick="openPlaylistModal()">+ New Playlist</button>
+            </aside>
+
+            <main class="content-area">
+                <section class="player-section">
+                    <div class="album-art" id="albumArt">🎵</div>
+                    <div class="song-info">
+                        <h2 id="songTitle">Select a song to play</h2>
+                        <p id="songArtist">No artist</p>
+                    </div>
+
+                    <div class="visualizer-container">
+                        <canvas id="visualizer"></canvas>
+                    </div>
+
+                    <div class="controls">
+                        <button class="control-btn" onclick="previousSong()">⏮</button>
+                        <button class="control-btn play" id="playBtn" onclick="togglePlay()">▶</button>
+                        <button class="control-btn" onclick="nextSong()">⏭</button>
+                    </div>
+
+                    <div class="progress-container">
+                        <div class="progress-bar" id="progressBar" onclick="seek(event)">
+                            <div class="progress" id="progress"></div>
+                        </div>
+                        <div class="time-info">
+                            <span id="currentTime">0:00</span>
+                            <span id="duration">0:00</span>
+                        </div>
+                    </div>
+
+                    <div class="volume-control">
+                        <span>🔊</span>
+                        <input type="range" class="volume-slider" id="volumeSlider" min="0" max="100" value="70">
+                        <span id="volumeValue">70%</span>
+                    </div>
+                </section>
+
+                <section class="songs-section">
+                    <div class="songs-header">
+                        <h2>Songs in <span id="currentPlaylistName">My Music</span></h2>
+                        <button class="add-song-btn" onclick="openSongModal()">+ Add Song</button>
+                    </div>
+                    <div class="song-list" id="songList"></div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <!-- Playlist Modal -->
+    <div class="modal" id="playlistModal">
+        <div class="modal-content">
+            <h3>Create New Playlist</h3>
+            <div class="form-group">
+                <label>Playlist Name</label>
+                <input type="text" id="playlistNameInput" placeholder="Enter playlist name">
+            </div>
+            <div class="modal-buttons">
+                <button class="modal-btn secondary" onclick="closePlaylistModal()">Cancel</button>
+                <button class="modal-btn primary" onclick="createPlaylist()">Create</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Song Modal -->
+    <div class="modal" id="songModal">
+        <div class="modal-content">
+            <h3>Add New Song</h3>
+            <div class="form-group">
+                <label>Song Title</label>
+                <input type="text" id="songTitleInput" placeholder="Enter song title">
+            </div>
+            <div class="form-group">
+                <label>Artist</label>
+                <input type="text" id="songArtistInput" placeholder="Enter artist name">
+            </div>
+            <div class="form-group">
+                <label>Duration (seconds)</label>
+                <input type="number" id="songDurationInput" placeholder="180" value="180">
+            </div>
+            <div class="modal-buttons">
+                <button class="modal-btn secondary" onclick="closeSongModal()">Cancel</button>
+                <button class="modal-btn primary" onclick="addSong()">Add Song</button>
+            </div>
+        </div>
+    </div>
+
+    <audio id="audioPlayer"></audio>
+
+    <script>
+        // Data structure
+        let playlists = [
+            {
+                id: 1,
+                name: "My Favorites",
+                songs: [
+                    { id: 1, title: "Summer Vibes", artist: "DJ Cool", duration: 210 },
+                    { id: 2, title: "Midnight Dreams", artist: "Luna Star", duration: 195 },
+                    { id: 3, title: "Electric Soul", artist: "The Waves", duration: 240 }
+                ]
+            },
+            {
+                id: 2,
+                name: "Workout Mix",
+                songs: [
+                    { id: 4, title: "Energy Boost", artist: "Fit Beats", duration: 180 },
+                    { id: 5, title: "Power Up", artist: "Gym Heroes", duration: 200 }
+                ]
+            }
+        ];
+
+        let currentPlaylistId = 1;
+        let currentSongIndex = 0;
+        let isPlaying = false;
+        let audioContext, analyser, dataArray, bufferLength, oscillator;
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            renderPlaylists();
+            renderSongs();
+            setupVolumeControl();
+            initAudioContext();
+            animateVisualizer();
+        });
+
+        // Audio Context for visualization
+        function initAudioContext() {
+            audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            analyser = audioContext.createAnalyser();
+            analyser.fftSize = 256;
+            bufferLength = analyser.frequencyBinCount;
+            dataArray = new Uint8Array(bufferLength);
+
+            // Create oscillator for demo visualization
+            oscillator = audioContext.createOscillator();
+            oscillator.connect(analyser);
+            analyser.connect(audioContext.destination);
+        }
+
+        // Visualizer
+        function animateVisualizer() {
+            const canvas = document.getElementById('visualizer');
+            const ctx = canvas.getContext('2d');
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+
+            function draw() {
+                requestAnimationFrame(draw);
+                
+                if (analyser) {
+                    analyser.getByteFrequencyData(dataArray);
+                }
+
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                const barWidth = (canvas.width / bufferLength) * 2.5;
+                let x = 0;
+
+                for (let i = 0; i < bufferLength; i++) {
+                    const barHeight = (dataArray[i] / 255) * canvas.height * (isPlaying ? 1 : 0.3);
+                    
+                    const gradient = ctx.createLinearGradient(0, canvas.height - barHeight, 0, canvas.height);
+                    gradient.addColorStop(0, '#fff');
+                    gradient.addColorStop(1, 'rgba(255, 255, 255, 0.3)');
+                    
+                    ctx.fillStyle = gradient;
+                    ctx.fillRect(x, canvas.height - barHeight, barWidth, barHeight);
+
+                    x += barWidth + 1;
+                }
+            }
+
+            draw();
+        }
+
+        // Render playlists
+        function renderPlaylists() {
+            const container = document.getElementById('playlistContainer');
+            container.innerHTML = playlists.map(playlist => `
+                <div class="playlist-item ${playlist.id === currentPlaylistId ? 'active' : ''}" 
+                     onclick="selectPlaylist(${playlist.id})">
+                    <span>${playlist.name} (${playlist.songs.length})</span>
+                    <button class="delete-playlist" onclick="event.stopPropagation(); deletePlaylist(${playlist.id})">×</button>
+                </div>
+            `).join('');
+        }
+
+        // Render songs
+        function renderSongs() {
+            const currentPlaylist = playlists.find(p => p.id === currentPlaylistId);
+            if (!currentPlaylist) return;
+
+            document.getElementById('currentPlaylistName').textContent = currentPlaylist.name;
+            const container = document.getElementById('songList');
+            
+            container.innerHTML = currentPlaylist.songs.map((song, index) => `
+                <div class="song-item ${index === currentSongIndex && isPlaying ? 'playing' : ''}" 
+                     onclick="playSongAtIndex(${index})">
+                    <div class="song-icon">${index === currentSongIndex && isPlaying ? '▶' : '🎵'}</div>
+                    <div class="song-details">
+                        <h4>${song.title}</h4>
+                        <p>${song.artist} • ${formatTime(song.duration)}</p>
+                    </div>
+                    <div class="song-actions">
+                        <button class="action-btn" onclick="event.stopPropagation(); removeSong(${index})">Remove</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // Playlist functions
+        function selectPlaylist(id) {
+            currentPlaylistId = id;
+            currentSongIndex = 0;
+            isPlaying = false;
+            document.getElementById('playBtn').textContent = '▶';
+            renderPlaylists();
+            renderSongs();
+            updateSongInfo();
+        }
+
+        function openPlaylistModal() {
+            document.getElementById('playlistModal').classList.add('active');
+            document.getElementById('playlistNameInput').value = '';
+        }
+
+        function closePlaylistModal() {
+            document.getElementById('playlistModal').classList.remove('active');
+        }
+
+        function createPlaylist() {
+            const name = document.getElementById('playlistNameInput').value.trim();
+            if (!name) return;
+
+            const newPlaylist = {
+                id: Date.now(),
+                name: name,
+                songs: []
+            };
+
+            playlists.push(newPlaylist);
+            renderPlaylists();
+            closePlaylistModal();
+        }
+
+        function deletePlaylist(id) {
+            if (playlists.length === 1) {
+                alert('Cannot delete the last playlist!');
+                return;
+            }
+            playlists = playlists.filter(p => p.id !== id);
+            if (currentPlaylistId === id) {
+                currentPlaylistId = playlists[0].id;
+            }
+            renderPlaylists();
+            renderSongs();
+        }
+
+        // Song functions
+        function openSongModal() {
+            document.getElementById('songModal').classList.add('active');
+            document.getElementById('songTitleInput').value = '';
+            document.getElementById('songArtistInput').value = '';
+            document.getElementById('songDurationInput').value = '180';
+        }
+
+        function closeSongModal() {
+            document.getElementById('songModal').classList.remove('active');
+        }
+
+        function addSong() {
+            const title = document.getElementById('songTitleInput').value.trim();
+            const artist = document.getElementById('songArtistInput').value.trim();
+            const duration = parseInt(document.getElementById('songDurationInput').value) || 180;
+
+            if (!title || !artist) return;
+
+            const currentPlaylist = playlists.find(p => p.id === currentPlaylistId);
+            const newSong = {
+                id: Date.now(),
+                title: title,
+                artist: artist,
+                duration: duration
+            };
+
+            currentPlaylist.songs.push(newSong);
+            renderSongs();
+            renderPlaylists();
+            closeSongModal();
+        }
+
+        function removeSong(index) {
+            const currentPlaylist = playlists.find(p => p.id === currentPlaylistId);
+            currentPlaylist.songs.splice(index, 1);
+            if (currentSongIndex >= currentPlaylist.songs.length) {
+                currentSongIndex = Math.max(0, currentPlaylist.songs.length - 1);
+            }
+            renderSongs();
+            renderPlaylists();
+            updateSongInfo();
+        }
+
+        // Player functions
+        function playSongAtIndex(index) {
+            currentSongIndex = index;
+            isPlaying = true;
+            document.getElementById('playBtn').textContent = '⏸';
+            updateSongInfo();
+            renderSongs();
+            startOscillator();
+            simulateProgress();
+        }
+
+        function togglePlay() {
+            const currentPlaylist = playlists.find(p => p.id === currentPlaylistId);
+            if (!currentPlaylist || currentPlaylist.songs.length === 0) return;
+
+            isPlaying = !isPlaying;
+            document.getElementById('playBtn').textContent = isPlaying ? '⏸' : '▶';
+            
+            if (isPlaying) {
+                startOscillator();
+                simulateProgress();
+            } else {
+                stopOscillator();
+            }
+            
+            renderSongs();
+        }
+
+        function previousSong() {
+            const currentPlaylist = playlists.find(p => p.id === currentPlaylistId);
+            if (!currentPlaylist || currentPlaylist.songs.length === 0) return;
+
+            currentSongIndex = (currentSongIndex - 1 + currentPlaylist.songs.length) % currentPlaylist.songs.length;
+            if (isPlaying) {
+                playSongAtIndex(currentSongIndex);
+            } else {
+                updateSongInfo();
+                renderSongs();
+            }
+        }
+
+        function nextSong() {
+            const currentPlaylist = playlists.find(p => p.id === currentPlaylistId);
+            if (!currentPlaylist || currentPlaylist.songs.length === 0) return;
+
+            currentSongIndex = (currentSongIndex + 1) % currentPlaylist.songs.length;
+            if (isPlaying) {
+                playSongAtIndex(currentSongIndex);
+            } else {
+                updateSongInfo();
+                renderSongs();
+            }
+        }
+
+        function updateSongInfo() {
+            const currentPlaylist = playlists.find(p => p.id === currentPlaylistId);
+            if (!currentPlaylist || currentPlaylist.songs.length === 0) {
+                document.getElementById('songTitle').textContent = 'No songs in playlist';
+                document.getElementById('songArtist').textContent = 'Add some songs to get started';
+                document.getElementById('duration').textContent = '0:00';
+                return;
+            }
+
+            const song = currentPlaylist.songs[currentSongIndex];
+            document.getElementById('songTitle').textContent = song.title;
+            document.getElementById('songArtist').textContent = song.artist;
+            document.getElementById('duration').textContent = formatTime(song.duration);
+            document.getElementById('currentTime').textContent = '0:00';
+            document.getElementById('progress').style.width = '0%';
+        }
+
+        // Simulate song progress
+        let progressInterval;
+        function simulateProgress() {
+            clearInterval(progressInterval);
+            const currentPlaylist = playlists.find(p => p.id === currentPlaylistId);
+            if (!currentPlaylist) return;
+            
+            const song = currentPlaylist.songs[currentSongIndex];
+            let currentTime = 0;
+
+            progressInterval = setInterval(() => {
+                if (!isPlaying) return;
+                
+                currentTime += 1;
+                const progress = (currentTime / song.duration) * 100;
+                
+                document.getElementById('progress').style.width = progress + '%';
+                document.getElementById('currentTime').textContent = formatTime(currentTime);
+
+                if (currentTime >= song.duration) {
+                    nextSong();
+                }
+            }, 1000);
+        }
+
+        function seek(event) {
+            const currentPlaylist = playlists.find(p => p.id === currentPlaylistId);
+            if (!currentPlaylist || currentPlaylist.songs.length === 0) return;
+
+            const bar = document.getElementById('progressBar');
+            const clickX = event.offsetX;
+            const width = bar.offsetWidth;
+            const percentage = (clickX / width) * 100;
+            
+            document.getElementById('progress').style.width = percentage + '%';
+            
+            const song = currentPlaylist.songs[currentSongIndex];
+            const newTime = (percentage / 100) * song.duration;
+            document.getElementById('currentTime').textContent = formatTime(Math.floor(newTime));
+        }
+
+        // Volume control
+        function setupVolumeControl() {
+            const slider = document.getElementById('volumeSlider');
+            slider.addEventListener('input', (e) => {
+                document.getElementById('volumeValue').textContent = e.target.value + '%';
+            });
+        }
+
+
+                    // MADE BY HEZEKIAH HONOUR //
